@@ -1,0 +1,10 @@
+{
+  "plugins": {
+    "figma": {
+      "enabled": true
+    },
+    "cursor-team-kit": {
+      "enabled": true
+    }
+  }
+}

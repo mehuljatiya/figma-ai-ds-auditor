@@ -1,0 +1,451 @@
+
+<html>
+<head>
+<style>
+body { font-family: Inter, sans-serif; padding:16px; color:#111; }
+
+/* Cashmere-like button system (Primary / Secondary / Tertiary) */
+.cm-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: 600 13px/1 Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  user-select: none;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease, color 120ms ease, transform 60ms ease;
+  text-decoration: none;
+}
+.cm-btn:active { transform: translateY(0.5px); }
+.cm-btn:disabled { cursor: not-allowed; opacity: 0.45; transform: none; }
+.cm-btn:focus { outline: none; }
+.cm-btn:focus-visible { box-shadow: 0 0 0 3px rgba(17,17,17,0.18); }
+
+/* Sizes */
+.cm-btn--lg { height: 40px; padding: 0 14px; font-size: 13px; border-radius: 12px; }
+.cm-btn--md { height: 32px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
+.cm-btn--sm { height: 24px; padding: 0 10px; font-size: 12px; border-radius: 9px; }
+.cm-btn--block { width: 100%; }
+
+/* Variants */
+.cm-btn--primary { background: #111; color: #fff; }
+.cm-btn--primary:hover:not(:disabled) { background: #1c1c1c; }
+.cm-btn--primary:active:not(:disabled) { background: #000; }
+
+.cm-btn--secondary { background: #fff; color: #111; border-color: #d7d7db; }
+.cm-btn--secondary:hover:not(:disabled) { background: #f6f6f7; }
+.cm-btn--secondary:active:not(:disabled) { background: #efeff1; }
+
+.cm-btn--tertiary { background: transparent; color: #111; border-color: transparent; }
+.cm-btn--tertiary:hover:not(:disabled) { background: #f6f6f7; }
+.cm-btn--tertiary:active:not(:disabled) { background: #efeff1; }
+
+.cm-btn--icon { width: 40px; padding: 0; }
+.cm-btn--icon.cm-btn--md { width: 32px; }
+.cm-btn--icon.cm-btn--sm { width: 24px; }
+.muted { color: #666; font-size: 12px; margin-top: 8px; }
+.card { background:#f6f6f7; border: 1px solid #e6e6e8; border-radius: 10px; padding: 12px; }
+.row { display: flex; align-items: center; gap: 10px; }
+.spacer { flex: 1; }
+.hidden { display: none; }
+.kpiHead { display:flex; align-items:center; gap: 6px; }
+.tbl { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.tbl th, .tbl td { text-align: left; font-size: 12px; padding: 6px 4px; border-top: 1px solid #ececef; vertical-align: middle; }
+.pill { font-size: 11px; background: #fff; border: 1px solid #ececef; padding: 2px 6px; border-radius: 999px; display: inline-block; }
+.textInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #e2e2e6;
+  font-size: 12px;
+}
+.noteOk { color: #0b7a3b; font-size: 11px; }
+.noteErr { color: #b42318; font-size: 11px; }
+.subCard { background: #fff; border: 1px solid #ececef; border-radius: 10px; padding: 10px; margin-top: 10px; }
+.loader {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #d7d7db;
+  border-top-color: #111;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.kpi { background: #fff; border: 1px solid #ececef; border-radius: 10px; padding: 10px; }
+.kpi .label { color: #666; font-size: 11px; }
+.kpi .value { font-size: 18px; font-weight: 600; margin-top: 4px; }
+ul { margin: 8px 0 0 18px; padding: 0; }
+li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<h2>AI DS Auditor</h2>
+<button id="scan" class="cm-btn cm-btn--primary cm-btn--lg cm-btn--block">Scan Current Page</button>
+<div id="status" class="muted">Click scan to audit page…</div>
+
+<div id="loaderWrap" class="card row hidden" style="margin-top: 10px;">
+  <div class="loader" aria-hidden="true"></div>
+  <div>
+    <div style="font-weight:600;">Scanning & auditing…</div>
+    <div class="muted">This can take a moment on large pages.</div>
+  </div>
+  <div class="spacer"></div>
+</div>
+
+<div id="report" class="card hidden" style="margin-top: 10px;"></div>
+
+<script>
+const scanBtn = document.getElementById('scan')
+const statusEl = document.getElementById('status')
+const loaderWrap = document.getElementById('loaderWrap')
+const reportEl = document.getElementById('report')
+
+let unnamedPanelOpen = false
+let unnamedState = { total: 0, offset: 0, limit: 50, items: [] }
+let renameNotesById = {}
+
+const TARGET_SVG = `
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" stroke="#111" stroke-width="1.6"></circle>
+    <circle cx="12" cy="12" r="3" stroke="#111" stroke-width="1.6"></circle>
+    <path d="M12 3V1M12 23v-2M3 12H1M23 12h-2" stroke="#111" stroke-width="1.6" stroke-linecap="round"></path>
+  </svg>
+`
+
+function setScanning(isScanning) {
+  scanBtn.disabled = isScanning
+  loaderWrap.classList.toggle('hidden', !isScanning)
+  statusEl.textContent = isScanning ? 'Scanning…' : 'Done.'
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;')
+}
+
+function renderList(items) {
+  if (!items || items.length === 0) return '<div class="muted">No issues detected.</div>'
+  return `<ul>${items.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`
+}
+
+function cmButtonHtml(opts) {
+  const title = opts && opts.title ? opts.title : ''
+  const disabled = !!(opts && opts.disabled)
+  const action = opts && opts.action ? opts.action : ''
+  const payload = opts && opts.payload ? opts.payload : null
+  const label = opts && typeof opts.label === 'string' ? opts.label : ''
+  const iconOnly = !!(opts && opts.iconOnly)
+  const variant = opts && opts.variant ? opts.variant : 'secondary'
+  const size = opts && opts.size ? opts.size : 'md'
+  const block = !!(opts && opts.block)
+
+  const dis = disabled ? 'disabled' : ''
+  const p = payload ? escapeHtml(JSON.stringify(payload)) : ''
+  const classes = [
+    'cm-btn',
+    variant === 'primary' ? 'cm-btn--primary' : variant === 'tertiary' ? 'cm-btn--tertiary' : 'cm-btn--secondary',
+    size === 'lg' ? 'cm-btn--lg' : size === 'sm' ? 'cm-btn--sm' : 'cm-btn--md',
+    iconOnly ? 'cm-btn--icon' : '',
+    block ? 'cm-btn--block' : ''
+  ].filter(Boolean).join(' ')
+
+  const inner = iconOnly ? TARGET_SVG : escapeHtml(label)
+  return `<button class="${classes}" ${dis} title="${escapeHtml(title)}" data-action="${escapeHtml(action)}" data-payload="${p}">${inner}</button>`
+}
+
+function requestUnnamedPage(offset) {
+  const off = typeof offset === 'number' && offset >= 0 ? offset : 0
+  parent.postMessage({ pluginMessage: { type: 'get-unnamed-layers', offset: off, limit: unnamedState.limit } }, '*')
+}
+
+function renderUnnamedPanel() {
+  const wrap = reportEl.querySelector('#unnamedPanel')
+  if (!wrap) return
+
+  if (!unnamedPanelOpen) {
+    wrap.classList.add('hidden')
+    return
+  }
+
+  wrap.classList.remove('hidden')
+
+  const total = Number(unnamedState.total || 0)
+  const offset = Number(unnamedState.offset || 0)
+  const limit = Number(unnamedState.limit || 50)
+  const items = Array.isArray(unnamedState.items) ? unnamedState.items : []
+  const start = total === 0 ? 0 : offset + 1
+  const end = Math.min(offset + limit, total)
+
+  const prevDisabled = offset <= 0
+  const nextDisabled = offset + limit >= total
+
+  wrap.innerHTML = `
+    <div class="subCard">
+      <div style="display:flex; align-items: center; gap: 8px;">
+        <div style="font-weight:700;">Rename unnamed layers</div>
+        <div class="spacer"></div>
+        <div class="muted">${total ? (start + '–' + end + ' of ' + total) : '0 found'}</div>
+        ${cmButtonHtml({ label: 'Prev', variant: 'tertiary', size: 'sm', action: 'unnamed-prev', disabled: prevDisabled })}
+        ${cmButtonHtml({ label: 'Next', variant: 'tertiary', size: 'sm', action: 'unnamed-next', disabled: nextDisabled })}
+      </div>
+      <div class="muted" style="margin-top:6px;">Edit the name and click Rename. Use the target icon to jump to the layer.</div>
+      ${
+        items.length === 0
+          ? '<div class="muted" style="margin-top:8px;">No items to show.</div>'
+          : `<table class="tbl" style="margin-top:10px;">
+              <thead>
+                <tr>
+                  <th style="width: 28px;"></th>
+                  <th style="width: 90px;">Type</th>
+                  <th>Current</th>
+                  <th>New name</th>
+                  <th style="width: 80px;"></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items.map((x) => {
+                  const id = x && x.id
+                  const note = id && renameNotesById[id] ? renameNotesById[id] : null
+                  const noteHtml = note
+                    ? `<div class="${note.ok ? 'noteOk' : 'noteErr'}">${escapeHtml(note.text)}</div>`
+                    : ''
+                  const disabled = !(x && x.id) || (x && x.missing)
+                  const currentName = (x && x.currentName) ? x.currentName : '(unnamed)'
+                  const suggested = (x && x.suggestedName) ? x.suggestedName : ''
+                  return `
+                    <tr>
+                      <td>${iconButton({ title: 'Jump to this layer', disabled: disabled, action: 'focus-node', payload: { id: id } })}</td>
+                      <td><span class="pill">${escapeHtml((x && x.type) ? x.type : '')}</span></td>
+                      <td>${escapeHtml(currentName)}</td>
+                      <td>
+                        <input class="textInput" data-rename-input="1" data-node-id="${escapeHtml(id || '')}" value="${escapeHtml(suggested)}" placeholder="Enter a better name" ${disabled ? 'disabled' : ''} />
+                        ${noteHtml}
+                      </td>
+                      <td>
+                        ${cmButtonHtml({ label: 'Rename', variant: 'secondary', size: 'sm', action: 'rename-node', payload: { id: id }, disabled: disabled })}
+                      </td>
+                    </tr>
+                  `
+                }).join('')}
+              </tbody>
+            </table>`
+      }
+    </div>
+  `
+
+  attachActionHandlers()
+}
+
+function iconButton({ title, disabled, action, payload }) {
+  return cmButtonHtml({ title: title, disabled: disabled, action: action, payload: payload, iconOnly: true, variant: 'tertiary', size: 'sm' })
+}
+
+function attachActionHandlers() {
+  reportEl.querySelectorAll('[data-action]').forEach((el) => {
+    el.onclick = () => {
+      const action = el.getAttribute('data-action')
+      const payloadRaw = el.getAttribute('data-payload') || ''
+      let payload = null
+      try { payload = payloadRaw ? JSON.parse(payloadRaw) : null } catch (e) { payload = null }
+      if (action === 'focus-next') {
+        parent.postMessage({ pluginMessage: { type: 'focus-next', key: payload && payload.key } }, '*')
+      } else if (action === 'focus-node') {
+        parent.postMessage({ pluginMessage: { type: 'focus-node', id: payload && payload.id } }, '*')
+      } else if (action === 'toggle-unnamed') {
+        unnamedPanelOpen = !unnamedPanelOpen
+        if (unnamedPanelOpen) {
+          renameNotesById = {}
+          requestUnnamedPage(unnamedState.offset || 0)
+        }
+        renderUnnamedPanel()
+      } else if (action === 'unnamed-prev') {
+        const nextOffset = Math.max(0, (unnamedState.offset || 0) - (unnamedState.limit || 50))
+        requestUnnamedPage(nextOffset)
+      } else if (action === 'unnamed-next') {
+        const nextOffset = (unnamedState.offset || 0) + (unnamedState.limit || 50)
+        requestUnnamedPage(nextOffset)
+      } else if (action === 'rename-node') {
+        const id = payload && payload.id
+        if (!id) return
+        let newName = ''
+        const inputs = reportEl.querySelectorAll('input[data-rename-input="1"]')
+        for (let i = 0; i < inputs.length; i++) {
+          const inp = inputs[i]
+          if (inp && inp.getAttribute('data-node-id') === String(id)) {
+            newName = inp.value
+            break
+          }
+        }
+        parent.postMessage({ pluginMessage: { type: 'rename-node', id: id, name: newName } }, '*')
+      }
+    }
+  })
+}
+
+function renderReport(data) {
+  const suggestions = (data && data.suggestions) ? data.suggestions : []
+  const a11y = (data && data.accessibility) ? data.accessibility : { suggestions: [] }
+  const unnamedExamples = (data && data.unnamedLayerExamples) ? data.unnamedLayerExamples : []
+
+  reportEl.innerHTML = `
+    <div style="display:flex; align-items: baseline; gap: 8px;">
+      <div style="font-size: 14px; font-weight: 700;">${escapeHtml((data && data.pageName) ? data.pageName : 'Current Page')}</div>
+      <div class="muted">Audit summary</div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="kpiHead">
+          <div class="label">Top-level components</div>
+          ${iconButton({ title: 'Jump to next component', disabled: Number((data && data.topLevelComponents) ? data.topLevelComponents : 0) === 0, action: 'focus-next', payload: { key: 'topLevelComponents' } })}
+        </div>
+        <div class="value">${Number((data && data.topLevelComponents) ? data.topLevelComponents : 0)}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpiHead">
+          <div class="label">Frames without Auto Layout</div>
+          ${iconButton({ title: 'Jump to next frame without Auto Layout', disabled: Number((data && data.framesWithoutAutoLayout) ? data.framesWithoutAutoLayout : 0) === 0, action: 'focus-next', payload: { key: 'framesWithoutAutoLayout' } })}
+        </div>
+        <div class="value">${Number((data && data.framesWithoutAutoLayout) ? data.framesWithoutAutoLayout : 0)}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpiHead">
+          <div class="label">Unnamed / generic layers</div>
+          ${iconButton({ title: 'Jump to next unnamed / generic layer', disabled: Number((data && data.unnamedLayers) ? data.unnamedLayers : 0) === 0, action: 'focus-next', payload: { key: 'unnamedLayers' } })}
+        </div>
+        <div class="value">${Number((data && data.unnamedLayers) ? data.unnamedLayers : 0)}</div>
+      </div>
+      <div class="kpi"><div class="label">Total layers scanned</div><div class="value">${Number((data && data.totalLayers) ? data.totalLayers : 0)}</div></div>
+    </div>
+
+    <div style="margin-top: 12px; font-weight: 700;">Unnamed / generic layers (top 10)</div>
+    <div class="muted">Click the target to jump to the layer.</div>
+    <div style="margin-top:8px;">
+      ${cmButtonHtml({
+        label: Number((data && data.unnamedLayers) ? data.unnamedLayers : 0) ? (unnamedPanelOpen ? 'Hide rename panel' : 'Review & rename unnamed layers') : 'No unnamed layers to rename',
+        variant: 'secondary',
+        size: 'sm',
+        action: 'toggle-unnamed',
+        disabled: Number((data && data.unnamedLayers) ? data.unnamedLayers : 0) === 0
+      })}
+    </div>
+    <div id="unnamedPanel" class="${unnamedPanelOpen ? '' : 'hidden'}"></div>
+    ${
+      unnamedExamples.length === 0
+        ? '<div class="muted" style="margin-top:8px;">No unnamed/generic layers found.</div>'
+        : `<table class="tbl">
+            <thead>
+              <tr>
+                <th style="width: 28px;"></th>
+                <th>Current</th>
+                <th>Suggested</th>
+                <th style="width: 76px;">Type</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${unnamedExamples.map((x) => `
+                <tr>
+                  <td>${iconButton({ title: 'Jump to this layer', disabled: !(x && x.id), action: 'focus-node', payload: { id: x && x.id } })}</td>
+                  <td>${escapeHtml((x && x.currentName) ? x.currentName : '(unnamed)')}</td>
+                  <td>${escapeHtml((x && x.suggestedName) ? x.suggestedName : '')}</td>
+                  <td><span class="pill">${escapeHtml((x && x.type) ? x.type : '')}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>`
+    }
+
+    <div style="margin-top: 12px; font-weight: 700;">Design system & structure</div>
+    ${renderList(suggestions)}
+
+    <div style="margin-top: 12px; font-weight: 700;">Accessibility</div>
+    <div class="muted">Heuristic checks (best-effort from Figma nodes).</div>
+    <div class="kpis" style="margin-top: 8px;">
+      <div class="kpi"><div class="label">Small text nodes (&lt; 12px)</div><div class="value">${Number((a11y && a11y.smallTextNodes) ? a11y.smallTextNodes : 0)}</div></div>
+      <div class="kpi"><div class="label">Icon-only unlabeled candidates</div><div class="value">${Number((a11y && a11y.iconOnlyUnlabeled) ? a11y.iconOnlyUnlabeled : 0)}</div></div>
+      <div class="kpi"><div class="label">Low touch-target candidates</div><div class="value">${Number((a11y && a11y.smallTapTargets) ? a11y.smallTapTargets : 0)}</div></div>
+      <div class="kpi"><div class="label">Images with generic names</div><div class="value">${Number((a11y && a11y.imageNodesGenericName) ? a11y.imageNodesGenericName : 0)}</div></div>
+    </div>
+    ${renderList((a11y && a11y.suggestions) ? a11y.suggestions : [])}
+  `
+  reportEl.classList.remove('hidden')
+  attachActionHandlers()
+  renderUnnamedPanel()
+}
+
+scanBtn.onclick = () => {
+  reportEl.classList.add('hidden')
+  setScanning(true)
+  parent.postMessage({ pluginMessage: { type: 'scan-page' } }, '*')
+}
+
+onmessage = (event) => {
+  const msg = event.data.pluginMessage
+  if (!msg) return
+
+  if (msg.type === 'scanning') {
+    setScanning(true)
+    return
+  }
+
+  if (msg.type === 'result') {
+    setScanning(false)
+    unnamedPanelOpen = false
+    unnamedState = { total: 0, offset: 0, limit: 50, items: [] }
+    renameNotesById = {}
+    renderReport(msg.data)
+    return
+  }
+
+  if (msg.type === 'unnamed-layers') {
+    const d = msg.data || {}
+    unnamedState = {
+      total: Number(d.total || 0),
+      offset: Number(d.offset || 0),
+      limit: Number(d.limit || 50),
+      items: Array.isArray(d.items) ? d.items : []
+    }
+    renderUnnamedPanel()
+    return
+  }
+
+  if (msg.type === 'rename-result') {
+    const id = msg.id
+    if (!id) return
+    if (msg.ok) {
+      renameNotesById[id] = { ok: true, text: 'Renamed.' }
+      // Optimistically update current name in local state.
+      if (Array.isArray(unnamedState.items)) {
+        unnamedState.items = unnamedState.items.map((x) => {
+          if (x && x.id === id) {
+            return Object.assign({}, x, { currentName: msg.name || x.currentName })
+          }
+          return x
+        })
+      }
+    } else {
+      renameNotesById[id] = { ok: false, text: msg.message ? String(msg.message) : 'Rename failed.' }
+    }
+    renderUnnamedPanel()
+    return
+  }
+
+  if (msg.type === 'error') {
+    setScanning(false)
+    statusEl.textContent = 'Error.'
+    reportEl.classList.remove('hidden')
+    reportEl.innerHTML = `<div style="font-weight:700;">Audit failed</div><div class="muted">${escapeHtml((msg && msg.message) ? msg.message : 'Unknown error')}</div>`
+  }
+}
+</script>
+</body>
+</html>
